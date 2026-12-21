@@ -1260,7 +1260,9 @@ fn due_alarms(
                 continue;
             };
             let alarm_at = event_at - chrono::Duration::minutes(offset_minutes);
-            if now < alarm_at || now >= event_at + chrono::Duration::minutes(1) {
+            // Fire from the alarm time until the event time (inclusive of the
+            // event minute) so a 30s refresh cadence cannot miss the window.
+            if now < alarm_at || now > event_at + chrono::Duration::seconds(59) {
                 continue;
             }
             due.push((
@@ -2522,6 +2524,8 @@ impl CalendarView {
         settings.save();
         self.set_notify_settings(settings);
         self.refresh_notify_controls();
+        // Re-evaluate alarms with the new lead time.
+        let _ = self.check_alarms(chrono::Local::now().naive_local());
         self.setNeedsDisplay(true);
     }
 
@@ -2746,6 +2750,9 @@ impl CalendarView {
         let draft = self.ivars().event_draft.borrow().clone();
         self.ivars().user_events.set(editor.date, &draft);
         self.close_event_editor();
+        // Check immediately so an alarm due now/soon is not delayed until the
+        // next 30s refresh tick.
+        let _ = self.check_alarms(chrono::Local::now().naive_local());
         self.after_page_change();
     }
 

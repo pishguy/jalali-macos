@@ -1203,7 +1203,8 @@ impl AppDelegate {
 }
 
 /// Post a macOS notification through `osascript` (the app does not link the
-/// UserNotifications framework), with a short bell.
+/// UserNotifications framework), with a short bell. Also trigger the system
+/// beep so the alarm is noticeable even when notification banners are muted.
 fn post_notification(message: &str) {
     let escaped = message.replace('\\', "\\\\").replace('"', "\\\"");
     let script = format!(
