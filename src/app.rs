@@ -1202,10 +1202,42 @@ impl AppDelegate {
     }
 }
 
-/// Post a macOS notification through `osascript` (the app does not link the
-/// UserNotifications framework), with a short bell. Also trigger the system
-/// beep so the alarm is noticeable even when notification banners are muted.
+/// Post a macOS notification. Tries the deprecated
+/// NSUserNotificationCenter first (delivered as the app itself), then falls
+/// back to osascript.
 fn post_notification(message: &str) {
+    unsafe {
+        // NSUserNotificationCenter.defaultUserNotificationCenter
+        let Some(cls) = objc2::runtime::AnyClass::get(c"NSUserNotificationCenter") else {
+            post_notification_osascript(message);
+            return;
+        };
+        let center: *mut AnyObject = objc2::msg_send![cls, defaultUserNotificationCenter];
+        if center.is_null() {
+            post_notification_osascript(message);
+            return;
+        }
+        let Some(note_cls) = objc2::runtime::AnyClass::get(c"NSUserNotification") else {
+            post_notification_osascript(message);
+            return;
+        };
+        let note: *mut AnyObject = objc2::msg_send![note_cls, new];
+        if note.is_null() {
+            post_notification_osascript(message);
+            return;
+        }
+        let title = NSString::from_str("تقویم شمسی");
+        let subtitle = NSString::from_str("آلارم رویداد");
+        let body = NSString::from_str(message);
+        let _: () = objc2::msg_send![note, setTitle: Some(&*title)];
+        let _: () = objc2::msg_send![note, setSubtitle: Some(&*subtitle)];
+        let _: () = objc2::msg_send![note, setInformativeText: Some(&*body)];
+        let _: () = objc2::msg_send![center, deliverNotification: note];
+        let _: () = objc2::msg_send![note, release];
+    }
+}
+
+fn post_notification_osascript(message: &str) {
     let escaped = message.replace('\\', "\\\\").replace('"', "\\\"");
     let script = format!(
         "display notification \"{escaped}\" with title \"تقویم شمسی\" subtitle \"آلارم رویداد\" sound name \"Ping\""

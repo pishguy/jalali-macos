@@ -248,7 +248,7 @@ const CELL_UNMARKED_TOP_SHARE: f64 = 0.36;
 const CELL_UNMARKED_DAY_GAP_SHARE: f64 = 0.25;
 const DOT_DIAMETER: f64 = 5.5;
 /// Small blue corner dot marking a day with the user's own note.
-const NOTE_DOT_DIAMETER: f64 = 5.0;
+const NOTE_DOT_DIAMETER: f64 = 8.0;
 const NOTE_DOT_INSET: f64 = 9.0;
 
 /// Alarm banner shown over the weekday strip when an event's alarm is due.
