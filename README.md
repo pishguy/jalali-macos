@@ -108,10 +108,16 @@ Build a real `.app` bundle:
 open "dist/Jalali Calendar.app"
 ```
 
-The bundle is self-contained (a single Rust binary, `Info.plist` and the font
-files), ad-hoc code signed, and keeps running without a terminal. Quit it by
-right-clicking the menu bar item or with `pkill -f jalali-menu-bar` (there is
-no Dock icon).
+The bundle is self-contained (a single Rust binary, `Info.plist`, the font
+files and `AppIcon.icns`), ad-hoc code signed, and keeps running without a
+terminal. Quit it by right-clicking the menu bar item or with
+`pkill -f jalali-menu-bar` (there is no Dock icon).
+
+The app icon is `resources/AppIcon.icns`, generated from
+`resources/AppIcon.svg` (a calendar glyph on a rounded, warm off-white
+square). To regenerate it after changing the SVG, render it with
+`rsvg-convert`, compose it with a background, and run `iconutil -c icns` over
+the resulting `.iconset`.
 
 ## Fonts
 
