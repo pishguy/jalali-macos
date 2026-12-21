@@ -231,7 +231,7 @@ const ICON_CENTER_Y: f64 = NAV_ROW_TOP + 20.87;
 /// the two lines at the default size.
 const HEADER_TOP: f64 = 14.0;
 const HEADER_BOTTOM_GAP: f64 = 6.0;
-const HEADER_LINE_GAP: f64 = 16.0;
+const HEADER_LINE_GAP: f64 = 7.0;
 
 /// How the free vertical space inside a day cell is shared out between its
 /// top margin, the gap from the day number to the Gregorian subline, the gap
@@ -280,11 +280,11 @@ const EVENT_ROW_RADIUS: f64 = 8.0;
 const EVENT_ROW_TEXT_INSET: f64 = 14.0;
 const EVENT_ROW_DELETE_SIZE: f64 = 24.0;
 const EVENT_ROW_DELETE_INSET: f64 = 6.0;
-const EVENT_INPUT_GAP: f64 = 12.0;
+const EVENT_INPUT_GAP: f64 = 34.0;
 const EVENT_INPUT_HEIGHT: f64 = 36.0;
 const EVENT_INPUT_BUTTON_WIDTH: f64 = 96.0;
 const EVENT_INPUT_BUTTON_GAP: f64 = 8.0;
-const EVENT_TIME_FIELD_WIDTH: f64 = 130.0;
+const EVENT_TIME_FIELD_WIDTH: f64 = 148.0;
 const EVENT_ACTIONS_GAP: f64 = 14.0;
 const EVENT_ACTION_WIDTH: f64 = 124.0;
 const EVENT_ACTION_HEIGHT: f64 = 41.0;
@@ -2396,8 +2396,8 @@ impl CalendarView {
                 field.setAction(Some(sel!(commitEventInput:)));
             }
         };
-        configure(&self.ivars().event_field, "متن رویداد");
-        configure(&self.ivars().event_time_field, "ساعت ۱۸:۳۰ (اختیاری)");
+        configure(&self.ivars().event_field, "عنوان رویداد");
+        configure(&self.ivars().event_time_field, "۱۸:۳۰");
         self.addSubview(&self.ivars().event_field);
         self.addSubview(&self.ivars().event_time_field);
 
@@ -2610,6 +2610,10 @@ impl CalendarView {
         self.ivars().page.set(Page::EventEditor);
         self.layout_event_field();
         self.ivars().event_field.setHidden(false);
+        self.ivars().event_time_field.setHidden(false);
+        self.ivars()
+            .event_time_field
+            .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
         if let Some(window) = self.window() {
             window.makeFirstResponder(Some(&self.ivars().event_field));
         }
@@ -2687,6 +2691,9 @@ impl CalendarView {
         self.ivars()
             .event_time_field
             .setStringValue(&NSString::from_str(at.as_deref().unwrap_or("")));
+        self.ivars()
+            .event_time_field
+            .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
         if let Some(window) = self.window() {
             window.makeFirstResponder(Some(&self.ivars().event_field));
         }
@@ -2708,6 +2715,12 @@ impl CalendarView {
                 self.ivars()
                     .event_field
                     .setStringValue(&NSString::from_str(""));
+                self.ivars()
+                    .event_time_field
+                    .setStringValue(&NSString::from_str(""));
+                self.ivars()
+                    .event_time_field
+                    .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
             }
             Some(editing) if editing > index => {
                 self.ivars().editing_index.set(Some(editing - 1));
@@ -2747,6 +2760,13 @@ impl CalendarView {
             window.makeFirstResponder(None);
         }
         self.ivars().event_field.setHidden(true);
+        self.ivars().event_time_field.setHidden(true);
+        self.ivars()
+            .event_time_field
+            .setStringValue(&NSString::from_str(""));
+        self.ivars()
+            .event_time_field
+            .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
         self.ivars().event_draft.borrow_mut().clear();
         self.ivars().editing_index.set(None);
         if self.page() == Page::EventEditor {
@@ -2813,6 +2833,18 @@ impl CalendarView {
     fn event_page_point(&self, point: NSPoint) -> NSPoint {
         let zoom = self.zoom();
         NSPoint::new(point.x * zoom, point.y * zoom)
+    }
+
+    /// Whether the event page's clock-time field is visible (verification
+    /// mode only).
+    pub(crate) fn event_time_field_visible(&self) -> bool {
+        !self.ivars().event_time_field.isHidden()
+    }
+
+    /// Frame of the event page's clock-time field in view coordinates
+    /// (verification mode only).
+    pub(crate) fn event_time_field_frame(&self) -> NSRect {
+        self.ivars().event_time_field.frame()
     }
 
     /// Centre of the input's add/update button (verification mode only).
@@ -4141,7 +4173,31 @@ impl CalendarView {
             );
         }
 
-        // Input line: native field (subview) plus the add/update button.
+        // Input line: labelled native fields (subviews) plus the
+        // add/update button.
+        let caption_font = type_font(settings, TYPE_CAPTION, fonts::REGULAR, zoom);
+        let input_top = event_input_top(count);
+        let caption_y = input_top - 14.0;
+        let title_field = event_input_field(count);
+        let time_field = event_input_time_field(count);
+        draw_text(
+            ctx,
+            "عنوان رویداد",
+            &caption_font,
+            &palette.muted,
+            title_field.origin.x + title_field.size.width,
+            caption_y,
+            Align::Right,
+        );
+        draw_text(
+            ctx,
+            "ساعت (اختیاری)",
+            &caption_font,
+            &palette.muted,
+            time_field.origin.x + time_field.size.width,
+            caption_y,
+            Align::Right,
+        );
         let add = event_input_button(count);
         self.draw_button_background(add, hover == Some(Hit::EventAdd), palette);
         draw_text(

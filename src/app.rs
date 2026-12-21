@@ -633,9 +633,21 @@ impl AppDelegate {
                     // digits: it is normalised to English digits on save.
                     view.simulate_right_click_at(day_center);
                     spin_run_loop(0.2);
+                    report.push_str(&format!(
+                        "event clock field visible: {}, frame={:?}\n",
+                        view.event_time_field_visible(),
+                        view.event_time_field_frame()
+                    ));
                     view.simulate_click_at(view.event_row_center(0));
                     spin_run_loop(0.1);
                     view.set_event_editor_time_text("۱۸:۳۰");
+                    snapshot(
+                        view,
+                        dark.as_deref(),
+                        &mut report,
+                        &directory,
+                        "event-editor-time.png",
+                    );
                     view.simulate_click_at(view.event_add_center());
                     spin_run_loop(0.1);
                     report.push_str(&format!(
@@ -647,6 +659,29 @@ impl AppDelegate {
                     view.reload_user_notes();
                     report.push_str(&format!(
                         "clock time normalised on save: {:?}\n",
+                        view.user_records(user_day)
+                    ));
+                    // A new record with a title and an hour:minute clock
+                    // typed through the visible input fields.
+                    view.simulate_right_click_at(day_center);
+                    spin_run_loop(0.2);
+                    view.set_event_editor_text("جلسه کاری");
+                    view.set_event_editor_time_text("۹:۵");
+                    view.simulate_click_at(view.event_add_center());
+                    spin_run_loop(0.1);
+                    report.push_str(&format!(
+                        "new record with hour:minute clock: {:?}\n",
+                        view.event_draft()
+                    ));
+                    view.simulate_click_at(view.event_save_center());
+                    spin_run_loop(0.2);
+                    report.push_str(&format!(
+                        "clock field hidden after saving: {}\n",
+                        !view.event_time_field_visible()
+                    ));
+                    view.reload_user_notes();
+                    report.push_str(&format!(
+                        "new record with clock saved: {:?}\n",
                         view.user_records(user_day)
                     ));
 
@@ -686,7 +721,7 @@ impl AppDelegate {
                         None => defaults.removeObjectForKey(&notify_key),
                     }
                     // Right-clicking again shows the saved records; deleting
-                    // both rows and saving shrinks the panel back.
+                    // all rows and saving shrinks the panel back.
                     view.simulate_right_click_at(day_center);
                     spin_run_loop(0.25);
                     report.push_str(&format!(
@@ -694,7 +729,7 @@ impl AppDelegate {
                         view.is_editing_event(),
                         view.event_draft()
                     ));
-                    for _ in 0..2 {
+                    for _ in 0..3 {
                         let delete = view.event_row_delete_center(0);
                         view.simulate_click_at(delete);
                         spin_run_loop(0.1);

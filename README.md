@@ -262,10 +262,12 @@ follows the calendar's zoom (at 75% it is 741pt wide like the calendar, at
   `NSUserDefaults`) and shows it beside the title (e.g. `سالگرد ازدواج ۱۵:۴۸`)
   both on the page and in the occasions list; editing keeps the original
   time;
-- the clock field next to the title takes an **optional event time**
-  (`HH:mm`, `H:MM`, `H` or plain hours; Persian and Arabic-Indic digits are
-  accepted and normalised to English). It is stored with the record and shown
-  as `ساعت ۱۸:۳۰` in the row and in the occasions list;
+- the labelled clock field (`ساعت (اختیاری)`) next to the title field takes an
+  **optional event time** — type hour and minute such as `18:30`, `8:5` or
+  just `18`; Persian and Arabic-Indic digits are accepted and normalised to
+  English. An invalid clock is flagged in red instead of dropping the input.
+  The time is stored with the record and shown as `ساعت ۱۸:۳۰` in the row and
+  in the occasions list;
 - `ذخیره` writes every record and goes back, `لغو` (or Escape) discards the
   whole draft;
 - the page grows and shrinks with the number of records, so the rows never
@@ -418,10 +420,13 @@ row and saved again, right-clicking the day pre-fills the page, deleting both
 rows and saving shrinks the card back, `لغو` discards the draft, and opening
 the page from the 75% card still shows the same 100% page
 (`event-editor-zoom75.png`). The user's own records for that day are restored
-afterwards. It also types a clock time with Persian digits (`۱۸:۳۰`) and checks
-that it is stored as `18:30`, then fires the alarm an hour before with a
-synthetic clock, verifies the banner appears once, snapshots it
-(`alarm.png`) and dismisses it.
+afterwards. It also checks that the clock field is visible on the event page,
+types a clock time with Persian digits (`۱۸:۳۰`), snapshots the page
+(`event-editor-time.png`), checks that it is stored as `18:30`, adds a new
+record with a title and an hour:minute clock (`جلسه کاری`, `۹:۵` → `09:05`),
+and confirms the clock field is hidden again after saving. Then it fires the
+alarm an hour before with a synthetic clock, verifies the banner appears once,
+snapshots it (`alarm.png`) and dismisses it.
 
 Resizing is checked too: it zooms to 125% (verifying the view and popover
 grow to 1235×884 content / 1261×910 window, and that a six-row month at that
