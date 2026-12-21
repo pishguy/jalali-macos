@@ -1673,13 +1673,10 @@ fn persian_clock(time: &str) -> String {
         .collect()
 }
 
-/// Title and time of a record on one line, e.g. `سالگرد ازدواج ۱۴:۳۵`.
+/// Title and optional event clock on one line, e.g. `سالگرد ازدواج، ساعت ۱۸:۳۰`.
+/// The automatic creation time is kept in storage but not shown in the UI.
 fn record_display(record: &UserEventRecord) -> String {
     let mut out = record.title.clone();
-    if !record.time.is_empty() {
-        out.push(' ');
-        out.push_str(&persian_clock(&record.time));
-    }
     if let Some(at) = record.at.as_deref() {
         out.push_str("، ساعت ");
         out.push_str(&persian_clock(at));
@@ -4106,57 +4103,35 @@ impl CalendarView {
                     &palette.card_border
                 },
             );
-            // Title on the right, then the event time and the recording
-            // time beside it on the left.
+            // Title on the right, then the optional event clock beside
+            // it on the left. The automatic creation time is stored but
+            // intentionally not shown.
             let at_text = record
                 .at
                 .as_deref()
                 .map(|at| format!("ساعت {}", persian_clock(at)))
                 .unwrap_or_default();
-            let created_text = if record.time.is_empty() {
-                String::new()
-            } else {
-                persian_clock(&record.time)
-            };
             let at_width = if at_text.is_empty() {
                 0.0
             } else {
                 text_ink_width(&at_text, &time_font) + 8.0
             };
-            let created_width = if created_text.is_empty() {
-                0.0
-            } else {
-                text_ink_width(&created_text, &time_font) + 8.0
-            };
             let max_width = row.size.width
                 - 2.0 * EVENT_ROW_TEXT_INSET
                 - EVENT_ROW_DELETE_SIZE
                 - EVENT_ROW_DELETE_INSET
-                - at_width
-                - created_width;
+                - at_width;
             let short = truncate_to_width(&record.title, &row_font, max_width);
             let title_right = row.origin.x + row.size.width - EVENT_ROW_TEXT_INSET;
             let center_y = rect_center(row).y;
             draw_text(ctx, &short, &row_font, &palette.body, title_right, center_y, Align::Right);
-            let mut cursor = title_right - text_ink_width(&short, &row_font) - 8.0;
+            let cursor = title_right - text_ink_width(&short, &row_font) - 8.0;
             if !at_text.is_empty() {
                 draw_text(
                     ctx,
                     &at_text,
                     &time_font,
                     &palette.selection,
-                    cursor,
-                    center_y,
-                    Align::Right,
-                );
-                cursor -= at_width;
-            }
-            if !created_text.is_empty() {
-                draw_text(
-                    ctx,
-                    &created_text,
-                    &time_font,
-                    &palette.muted,
                     cursor,
                     center_y,
                     Align::Right,
@@ -5493,13 +5468,27 @@ mod tests {
         let multi = EventsPanel::new(today, height_for_rows(5), &ui, 1.0, &records);
         assert_eq!(multi.items.len(), 3);
         assert_eq!(multi.items[0].bullet, Some(PanelBullet::User));
-        assert_eq!(multi.items[0].lines, vec!["سالگرد ازدواج ۰۹:۳۰".to_string()]);
+        // Creation time is stored but not shown; only the optional event
+        // clock (at) is shown when present.
+        assert_eq!(multi.items[0].lines, vec!["سالگرد ازدواج".to_string()]);
         assert_eq!(multi.items[1].bullet, Some(PanelBullet::User));
-        assert_eq!(multi.items[1].lines, vec!["قرار دکتر ۱۴:۰۵".to_string()]);
+        assert_eq!(multi.items[1].lines, vec!["قرار دکتر".to_string()]);
         assert_eq!(multi.items[2].bullet, Some(PanelBullet::Religious));
         // A two-record panel is taller than a one-record panel.
         let one = EventsPanel::new(today, height_for_rows(5), &ui, 1.0, &records[..1]);
         assert!(multi.extra_height > one.extra_height);
+
+        // The optional event clock is shown when present.
+        let timed = vec![UserEventRecord {
+            title: "جلسه کاری".to_string(),
+            time: "09:30".to_string(),
+            at: Some("18:30".to_string()),
+        }];
+        let timed_panel = EventsPanel::new(today, height_for_rows(5), &ui, 1.0, &timed);
+        assert_eq!(
+            timed_panel.items[0].lines,
+            vec!["جلسه کاری، ساعت ۱۸:۳۰".to_string()]
+        );
 
         // A note alone on a day without occasions replaces the empty message.
         let empty = JalaliDate::new(1405, 9, 28).unwrap();
