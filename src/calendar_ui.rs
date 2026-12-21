@@ -97,7 +97,7 @@ const SETTINGS_RESET_WIDTH: f64 = 124.0;
 const SETTINGS_BUTTON_TOP: f64 = 26.0;
 const SETTINGS_ICON_CENTER_Y: f64 = 46.87;
 const SETTINGS_TITLE_CENTER_Y: f64 = 34.0;
-const SETTINGS_SUBTITLE_CENTER_Y: f64 = 63.0;
+const SETTINGS_SUBTITLE_CENTER_Y: f64 = 66.0;
 const SETTINGS_DIVIDER_Y: f64 = 118.0;
 /// Tab bar under the header: `ظاهر` (all the font controls) and
 /// `اعلان‌ها` (the alarm lead time).
@@ -134,7 +134,7 @@ const PREVIEW_CELLS: usize = 4;
 
 /// Notifications tab: one row per unit, each a dropdown and a number field.
 const NOTIFY_SECTION_Y: f64 = 193.0;
-const NOTIFY_CAPTION_Y: f64 = 214.0;
+const NOTIFY_CAPTION_Y: f64 = 218.0;
 const NOTIFY_ROW_TOP: f64 = 236.0;
 const NOTIFY_ROW_HEIGHT: f64 = 36.0;
 const NOTIFY_ROW_GAP: f64 = 14.0;
@@ -1383,6 +1383,30 @@ impl ChromeFonts {
             value: fonts::ui(18.0, fonts::SEMIBOLD),
         }
     }
+
+    /// Settings page chrome: headings, labels and captions use the chosen
+    /// font family and scale with the chosen font size, so changing the
+    /// settings updates them live and they are never a fixed default face.
+    /// Sizes are screen sizes (like the calendar's own typography), so the
+    /// page zoom does not shrink them again; the design-space CTM multiplies
+    /// by `zoom`, hence the division here.
+    fn settings(settings: fonts::TextSettings, zoom: f64) -> Self {
+        let family = settings.family;
+        let inv_zoom = 1.0 / zoom.max(0.1);
+        let size = f64::from(settings.size);
+        let font = |factor: f64, weight: u16| {
+            fonts::calendar(family, size * factor * inv_zoom, weight)
+        };
+        Self {
+            title: font(1.75, fonts::SEMIBOLD),
+            subtitle: font(0.95, fonts::REGULAR),
+            button: font(1.15, fonts::MEDIUM),
+            section: font(1.3, fonts::SEMIBOLD),
+            caption: font(0.82, fonts::REGULAR),
+            tick: font(0.8, fonts::REGULAR),
+            value: font(1.45, fonts::SEMIBOLD),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2414,6 +2438,12 @@ impl CalendarView {
     /// keeps the calendar width, so the settings chrome follows it).
     fn layout_notify_controls(&self) {
         let zoom = self.zoom();
+        let settings = self.ivars().settings.get();
+        let control_font = fonts::calendar(
+            settings.family,
+            (f64::from(settings.size) * 0.92).clamp(12.0, 19.0),
+            fonts::MEDIUM,
+        );
         for row in 0..3 {
             let popup = &self.ivars().notify_popups[row];
             let rect = notify_popup_rect(row);
@@ -2421,13 +2451,14 @@ impl CalendarView {
                 NSPoint::new(rect.origin.x * zoom, rect.origin.y * zoom),
                 NSSize::new(rect.size.width * zoom, rect.size.height * zoom),
             ));
+            popup.setFont(Some(&control_font));
             let field = &self.ivars().notify_fields[row];
             let rect = notify_input_rect(row);
             field.setFrame(NSRect::new(
                 NSPoint::new(rect.origin.x * zoom, rect.origin.y * zoom),
                 NSSize::new(rect.size.width * zoom, rect.size.height * zoom),
             ));
-            field.setFont(Some(&fonts::ui(13.0 * zoom, fonts::REGULAR)));
+            field.setFont(Some(&control_font));
         }
     }
 
@@ -4130,7 +4161,7 @@ impl CalendarView {
     fn draw_settings(&self, ctx: &CGContext, palette: &Palette) {
         let hover = self.ivars().hover.get();
         let settings = self.ivars().settings.get();
-        let chrome = ChromeFonts::new();
+        let chrome = ChromeFonts::settings(settings, self.zoom());
         let right = CALENDAR_WIDTH - GRID_X;
         let control_y = SETTINGS_BUTTON_TOP + BUTTON_HEIGHT / 2.0;
 
@@ -4270,7 +4301,13 @@ impl CalendarView {
             } else {
                 stroke_rounded_inside(chip, FONT_CHIP_RADIUS, 1.0, &palette.card_border);
             }
-            let label_font = fonts::calendar(choice, 18.0, fonts::MEDIUM);
+            // Chip labels use each face at a size that follows the chosen
+            // font size, so the previews grow and shrink with the setting.
+            let label_font = fonts::calendar(
+                choice,
+                (f64::from(settings.size) * 1.2).clamp(15.0, 26.0) / self.zoom().max(0.1),
+                fonts::MEDIUM,
+            );
             draw_text(
                 ctx,
                 choice.label(),
@@ -4281,7 +4318,7 @@ impl CalendarView {
                     &palette.body
                 },
                 chip.origin.x + chip.size.width - 18.0,
-                chip.origin.y + 22.0,
+                chip.origin.y + 20.0,
                 Align::Right,
             );
             draw_text(
@@ -4290,7 +4327,7 @@ impl CalendarView {
                 &chrome.caption,
                 &palette.muted,
                 chip.origin.x + chip.size.width - 18.0,
-                chip.origin.y + 41.5,
+                chip.origin.y + 43.5,
                 Align::Right,
             );
             if selected {
@@ -4518,7 +4555,7 @@ impl CalendarView {
         draw_text(
             ctx,
             "برای هر ردیف واحد را از منو انتخاب کنید و عدد را وارد کنید؛ اعداد فارسی خودکار به انگلیسی تبدیل می‌شوند",
-            &fonts::ui(12.5, fonts::REGULAR),
+            &chrome.caption,
             &palette.muted,
             right,
             NOTIFY_CAPTION_Y,
@@ -4776,6 +4813,38 @@ mod tests {
         let ui = UiFonts::calendar(arad, 1.0);
         assert_eq!(ui.day.fontName().to_string(), "AradFD-Black");
         assert_eq!(ui.title.fontName().to_string(), "AradFD-Black");
+    }
+
+    #[test]
+    fn settings_chrome_follows_chosen_font_size_and_zoom() {
+        // The settings page's headings and labels use the chosen family and
+        // scale with the chosen size; screen size stays the same at 75% zoom.
+        let small = fonts::TextSettings {
+            family: fonts::FontChoice::Vazirmatn,
+            size: 14,
+        };
+        let large = fonts::TextSettings {
+            family: fonts::FontChoice::AradBold,
+            size: 19,
+        };
+        let small_chrome = ChromeFonts::settings(small, 1.0);
+        let large_at_100 = ChromeFonts::settings(large, 1.0);
+        let large_chrome = ChromeFonts::settings(large, 0.75);
+        // Screen sizes at 75% equal the design-space sizes at 100%.
+        assert!(
+            (large_chrome.title.pointSize() * 0.75 - large_at_100.title.pointSize()).abs() < 1e-6
+        );
+        // Headings grow in proportion to the chosen font size.
+        let ratio = large_at_100.title.pointSize() / small_chrome.title.pointSize();
+        assert!((ratio - 19.0 / 14.0).abs() < 1e-6);
+        assert!(
+            large_chrome
+                .title
+                .fontName()
+                .to_string()
+                .to_lowercase()
+                .contains("arad")
+        );
     }
 
     #[test]

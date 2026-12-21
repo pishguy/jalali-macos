@@ -162,9 +162,12 @@ months. The 100% size is 988×707 for five rows and 988×801 for six.
 
 ## Settings
 
-The settings button (`تنظیمات`) at the top left opens a settings page drawn in
-fixed Vazirmatn chrome at 100% size, independent of the calendar zoom, with two
-tabs:
+The settings button (`تنظیمات`) at the top left opens a settings page that
+keeps the calendar's current width (it follows the zoom rather than resizing
+the popover), with two tabs. Its headings, labels, buttons, tabs and native
+notification controls use the chosen font family and scale with the chosen
+font size (screen-sized like the calendar text, so zooming out does not shrink
+them), and they update live while you change the settings:
 
 ### ظاهر (appearance)
 
