@@ -1859,7 +1859,8 @@ define_class!(
                 Some(Hit::SizePlus) => self.step_font_size(1),
                 Some(Hit::Slider) => {
                     self.ivars().slider_drag.set(true);
-                    self.apply_slider_point(point);
+                    let zoom = self.zoom();
+                    self.apply_slider_point(NSPoint::new(point.x / zoom, point.y / zoom));
                 }
                 Some(Hit::EventAdd) => self.commit_event_input(),
                 Some(Hit::EventRow(index)) => self.edit_event_row(index),
@@ -1883,7 +1884,8 @@ define_class!(
         fn mouse_dragged(&self, event: &NSEvent) {
             let point = self.convertPoint_fromView(event.locationInWindow(), None);
             if self.ivars().slider_drag.get() {
-                self.apply_slider_point(point);
+                let zoom = self.zoom();
+                self.apply_slider_point(NSPoint::new(point.x / zoom, point.y / zoom));
                 return;
             }
             let Some(drag) = self.ivars().resize_drag.get() else {
@@ -2138,11 +2140,16 @@ impl CalendarView {
         self.ivars().zoom.get()
     }
 
-    /// Size the popover content should have: the settings page has a fixed
-    /// 988×530 size, the calendar follows the zoom and row count.
+    /// Size the popover content should have. Every page keeps the calendar's
+    /// current width: the settings page follows the zoom too, so opening it
+    /// never changes the popover width; the calendar height also follows the
+    /// row count and the occasions panel.
     pub fn content_size(&self) -> NSSize {
         match self.page() {
-            Page::Settings => NSSize::new(CALENDAR_WIDTH, SETTINGS_HEIGHT),
+            Page::Settings => NSSize::new(
+                CALENDAR_WIDTH * self.zoom(),
+                SETTINGS_HEIGHT * self.zoom(),
+            ),
             // The event page is part of the calendar card: it follows the
             // current zoom so its width matches the calendar's.
             Page::EventEditor => NSSize::new(
@@ -2400,6 +2407,27 @@ impl CalendarView {
             }
             field.setHidden(true);
             self.addSubview(field);
+        }
+    }
+
+    /// Scale the native notification controls to the current zoom (the page
+    /// keeps the calendar width, so the settings chrome follows it).
+    fn layout_notify_controls(&self) {
+        let zoom = self.zoom();
+        for row in 0..3 {
+            let popup = &self.ivars().notify_popups[row];
+            let rect = notify_popup_rect(row);
+            popup.setFrame(NSRect::new(
+                NSPoint::new(rect.origin.x * zoom, rect.origin.y * zoom),
+                NSSize::new(rect.size.width * zoom, rect.size.height * zoom),
+            ));
+            let field = &self.ivars().notify_fields[row];
+            let rect = notify_input_rect(row);
+            field.setFrame(NSRect::new(
+                NSPoint::new(rect.origin.x * zoom, rect.origin.y * zoom),
+                NSSize::new(rect.size.width * zoom, rect.size.height * zoom),
+            ));
+            field.setFont(Some(&fonts::ui(13.0 * zoom, fonts::REGULAR)));
         }
     }
 
@@ -2985,6 +3013,7 @@ impl CalendarView {
     /// zoom and number of week rows.
     fn sync_frame(&self) {
         let size = self.content_size();
+        self.layout_notify_controls();
         let mut frame = self.frame();
         if (frame.size.width - size.width).abs() < 0.01
             && (frame.size.height - size.height).abs() < 0.01
@@ -3190,6 +3219,10 @@ impl CalendarView {
     }
 
     fn hit_test_settings(&self, point: NSPoint) -> Option<Hit> {
+        // Layout and drawing work in the design space scaled by the current
+        // zoom, so convert the view point back to design coordinates.
+        let zoom = self.zoom();
+        let point = NSPoint::new(point.x / zoom, point.y / zoom);
         if point_in_rect(point, settings_back_button()) {
             return Some(Hit::Back);
         }
@@ -3305,10 +3338,7 @@ impl CalendarView {
 
     fn draw(&self) {
         let page = self.page();
-        let zoom = match page {
-            Page::Calendar | Page::EventEditor => self.zoom(),
-            Page::Settings => 1.0,
-        };
+        let zoom = self.zoom();
         let design_height = match page {
             Page::Calendar => self.design_height(),
             Page::Settings => SETTINGS_HEIGHT,
@@ -3330,8 +3360,8 @@ impl CalendarView {
         CGContext::set_should_subpixel_quantize_fonts(Some(&ctx), false);
 
         // Everything below is laid out in the fixed 988-point design space
-        // and scaled uniformly to the current zoom (the settings page always
-        // uses 100%).
+        // and scaled uniformly to the current zoom (the settings page too,
+        // so the popover width never changes when it opens).
         CGContext::save_g_state(Some(&ctx));
         CGContext::concat_ctm(
             Some(&ctx),

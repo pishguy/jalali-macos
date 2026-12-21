@@ -1033,6 +1033,14 @@ impl AppDelegate {
                         view.frame(),
                         view.window().map(|window| window.frame())
                     ));
+                    // Opening settings must not change the popover width.
+                    if let Some(window) = view.window() {
+                        let width = window.frame().size.width;
+                        let expected = crate::calendar_ui::CALENDAR_WIDTH * view.zoom();
+                        report.push_str(&format!(
+                            "settings width kept at 75%: window_width={width}, expected={expected}\n"
+                        ));
+                    }
                     if !view.is_showing_settings() {
                         report.push_str("ERROR: settings page did not open at 75% zoom\n");
                     }
@@ -1051,7 +1059,9 @@ impl AppDelegate {
                             }
                         }
                     }
-                    view.simulate_click_at(probe::reset_center());
+                    let reset = probe::reset_center();
+                    let zoom = view.zoom();
+                    view.simulate_click_at(NSPoint::new(reset.x * zoom, reset.y * zoom));
                     spin_run_loop(0.1);
                     report.push_str(&format!(
                         "after reset click: {:?}\n",
