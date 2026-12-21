@@ -164,10 +164,13 @@ months. The 100% size is 988×707 for five rows and 988×801 for six.
 
 The settings button (`تنظیمات`) at the top left opens a settings page that
 keeps the calendar's current width (it follows the zoom rather than resizing
-the popover), with two tabs. Its headings, labels, buttons, tabs and native
-notification controls use the chosen font family and scale with the chosen
-font size (screen-sized like the calendar text, so zooming out does not shrink
-them), and they update live while you change the settings:
+the popover), with two tabs. All three pages (calendar, settings and event
+editor) share one set of typography roles — page title, subtitle, button,
+section heading, body, caption and value — drawn in the chosen font family
+and screen-sized from the chosen font size (`role × size / 14`), so zooming
+out never shrinks text and equivalent elements have the same size on every
+page. The settings chrome, event page rows, native inputs and notification
+controls update live while you change the settings:
 
 ### ظاهر (appearance)
 

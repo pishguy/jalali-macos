@@ -73,6 +73,21 @@ use crate::user_events::{UserEventRecord, UserEvents};
 /// Width of the popover content view at 100% zoom.
 pub const CALENDAR_WIDTH: f64 = 988.0;
 
+/// Shared typography roles, in points at the 14pt default font size. Every
+/// page (calendar, settings, event editor) draws the same role with the same
+/// screen size: the chosen size multiplies all roles by `size / 14`, and the
+/// zoom only scales layout geometry, never the text. This keeps page titles,
+/// buttons, section headings, rows and captions consistent everywhere.
+pub const TYPE_PAGE_TITLE: f64 = 14.0;
+pub const TYPE_SUBTITLE: f64 = 12.0;
+pub const TYPE_BUTTON: f64 = 14.0;
+pub const TYPE_SECTION: f64 = 13.5;
+pub const TYPE_BODY: f64 = 13.5;
+pub const TYPE_DAY: f64 = 14.0;
+pub const TYPE_SUBLINE: f64 = 9.5;
+pub const TYPE_CAPTION: f64 = 10.5;
+pub const TYPE_VALUE: f64 = 18.0;
+
 /// Zoom limits for the drag-to-resize handle.
 const MIN_ZOOM: f64 = 0.75;
 const MAX_ZOOM: f64 = 1.75;
@@ -156,8 +171,8 @@ const PANEL_HEADER_GAP: f64 = 6.0;
 const PANEL_ITEM_LINE: f64 = 19.5;
 const PANEL_ITEM_GAP: f64 = 5.0;
 const PANEL_BOTTOM_PAD: f64 = 24.0;
-const PANEL_HEADER_SIZE: f64 = 13.5;
-const PANEL_ITEM_SIZE: f64 = 12.5;
+const PANEL_HEADER_SIZE: f64 = TYPE_SECTION;
+const PANEL_ITEM_SIZE: f64 = TYPE_BODY;
 /// Bullet inset from the grid's right edge and its diameter (`* scale`).
 const PANEL_BULLET_INSET: f64 = 5.0;
 const PANEL_BULLET_DIAMETER: f64 = 8.5;
@@ -296,6 +311,33 @@ fn grid_bottom(rows: f64) -> f64 {
 /// divided by the zoom so on-screen glyphs keep the chosen size.
 fn font_scale(settings: fonts::TextSettings, zoom: f64) -> f64 {
     settings.size as f64 / fonts::FONT_SIZE_DEFAULT as f64 / zoom.max(0.1)
+}
+
+/// Screen size of a typography role for the chosen settings (in points).
+fn type_screen_size(settings: fonts::TextSettings, role: f64) -> f64 {
+    role * f64::from(settings.size) / f64::from(fonts::FONT_SIZE_DEFAULT)
+}
+
+/// Font for a typography role drawn in the zoomed design-space context
+/// (CoreGraphics scales the design space by the zoom).
+fn type_font(
+    settings: fonts::TextSettings,
+    role: f64,
+    weight: u16,
+    zoom: f64,
+) -> Retained<NSFont> {
+    fonts::calendar(settings.family, role * font_scale(settings, zoom), weight)
+}
+
+/// Font for a typography role in a native view (an `NSTextField` or
+/// `NSPopUpButton`), whose frame is zoomed but whose text is not under the
+/// CoreGraphics CTM.
+fn type_screen_font(
+    settings: fonts::TextSettings,
+    role: f64,
+    weight: u16,
+) -> Retained<NSFont> {
+    fonts::calendar(settings.family, type_screen_size(settings, role), weight)
 }
 
 /// Full Persian date label for the occasions panel, e.g. `یکشنبه ۲۹ آذر ۱۴۰۵`.
@@ -1337,30 +1379,27 @@ impl UiFonts {
     /// the zoom so the CTM scale brings it back to `role * size / 14` points
     /// on screen. Resizing the card therefore never changes the text size.
     fn calendar(settings: fonts::TextSettings, zoom: f64) -> Self {
-        let scale = font_scale(settings, zoom);
-        let font = |role: f64, weight: u16| {
-            fonts::calendar(settings.family, role * scale, weight)
-        };
+        let font = |role: f64, weight: u16| type_font(settings, role, weight, zoom);
         Self {
-            title: font(14.0, fonts::SEMIBOLD),
-            subtitle: font(12.0, fonts::REGULAR),
-            button: font(14.0, fonts::MEDIUM),
-            month: font(13.0, fonts::SEMIBOLD),
-            weekday: font(12.0, fonts::REGULAR),
-            day: font(14.0, fonts::REGULAR),
-            today_day: font(14.0, fonts::MEDIUM),
-            subline: font(9.5, fonts::REGULAR),
-            today_subline: font(10.0, fonts::REGULAR),
-            off_month: font(13.0, fonts::REGULAR),
-            legend: font(12.0, fonts::REGULAR),
+            title: font(TYPE_PAGE_TITLE, fonts::SEMIBOLD),
+            subtitle: font(TYPE_SUBTITLE, fonts::REGULAR),
+            button: font(TYPE_BUTTON, fonts::MEDIUM),
+            month: font(TYPE_SECTION, fonts::SEMIBOLD),
+            weekday: font(TYPE_SUBTITLE, fonts::REGULAR),
+            day: font(TYPE_DAY, fonts::REGULAR),
+            today_day: font(TYPE_DAY, fonts::MEDIUM),
+            subline: font(TYPE_SUBLINE, fonts::REGULAR),
+            today_subline: font(TYPE_SUBLINE, fonts::REGULAR),
+            off_month: font(TYPE_SECTION, fonts::REGULAR),
+            legend: font(TYPE_SUBTITLE, fonts::REGULAR),
             panel_header: font(PANEL_HEADER_SIZE, fonts::SEMIBOLD),
             panel_item: font(PANEL_ITEM_SIZE, fonts::REGULAR),
         }
     }
 }
 
-/// Fixed Vazirmatn faces for the settings page chrome; they never follow the
-/// calendar font choice.
+/// Shared page-chrome faces (settings and event pages) built from the same
+/// typography roles and the chosen font family and size as the calendar.
 struct ChromeFonts {
     title: Retained<NSFont>,
     subtitle: Retained<NSFont>,
@@ -1372,39 +1411,19 @@ struct ChromeFonts {
 }
 
 impl ChromeFonts {
-    fn new() -> Self {
+    /// Chrome for the chosen settings. Sizes are screen sizes (like the
+    /// calendar's typography), so zooming out never shrinks the text; the
+    /// design-space CTM multiplies by `zoom`, which `type_font` divides out.
+    fn for_settings(settings: fonts::TextSettings, zoom: f64) -> Self {
+        let font = |role: f64, weight: u16| type_font(settings, role, weight, zoom);
         Self {
-            title: fonts::ui(16.0, fonts::SEMIBOLD),
-            subtitle: fonts::ui(12.0, fonts::REGULAR),
-            button: fonts::ui(13.5, fonts::MEDIUM),
-            section: fonts::ui(13.0, fonts::SEMIBOLD),
-            caption: fonts::ui(10.5, fonts::REGULAR),
-            tick: fonts::ui(10.5, fonts::REGULAR),
-            value: fonts::ui(18.0, fonts::SEMIBOLD),
-        }
-    }
-
-    /// Settings page chrome: headings, labels and captions use the chosen
-    /// font family and scale with the chosen font size, so changing the
-    /// settings updates them live and they are never a fixed default face.
-    /// Sizes are screen sizes (like the calendar's own typography), so the
-    /// page zoom does not shrink them again; the design-space CTM multiplies
-    /// by `zoom`, hence the division here.
-    fn settings(settings: fonts::TextSettings, zoom: f64) -> Self {
-        let family = settings.family;
-        let inv_zoom = 1.0 / zoom.max(0.1);
-        let size = f64::from(settings.size);
-        let font = |factor: f64, weight: u16| {
-            fonts::calendar(family, size * factor * inv_zoom, weight)
-        };
-        Self {
-            title: font(1.75, fonts::SEMIBOLD),
-            subtitle: font(0.95, fonts::REGULAR),
-            button: font(1.15, fonts::MEDIUM),
-            section: font(1.3, fonts::SEMIBOLD),
-            caption: font(0.82, fonts::REGULAR),
-            tick: font(0.8, fonts::REGULAR),
-            value: font(1.45, fonts::SEMIBOLD),
+            title: font(TYPE_PAGE_TITLE, fonts::SEMIBOLD),
+            subtitle: font(TYPE_SUBTITLE, fonts::REGULAR),
+            button: font(TYPE_BUTTON, fonts::MEDIUM),
+            section: font(TYPE_SECTION, fonts::SEMIBOLD),
+            caption: font(TYPE_CAPTION, fonts::REGULAR),
+            tick: font(TYPE_CAPTION, fonts::REGULAR),
+            value: font(TYPE_VALUE, fonts::SEMIBOLD),
         }
     }
 }
@@ -2439,11 +2458,7 @@ impl CalendarView {
     fn layout_notify_controls(&self) {
         let zoom = self.zoom();
         let settings = self.ivars().settings.get();
-        let control_font = fonts::calendar(
-            settings.family,
-            (f64::from(settings.size) * 0.92).clamp(12.0, 19.0),
-            fonts::MEDIUM,
-        );
+        let control_font = type_screen_font(settings, TYPE_BODY, fonts::MEDIUM);
         for row in 0..3 {
             let popup = &self.ivars().notify_popups[row];
             let rect = notify_popup_rect(row);
@@ -2830,20 +2845,22 @@ impl CalendarView {
     fn layout_event_field(&self) {
         let count = self.draft_len();
         let zoom = self.zoom();
+        let settings = self.ivars().settings.get();
+        let field_font = type_screen_font(settings, TYPE_BODY, fonts::REGULAR);
         let rect = event_input_field(count);
         let field = &self.ivars().event_field;
         field.setFrame(NSRect::new(
             NSPoint::new(rect.origin.x * zoom, rect.origin.y * zoom),
             NSSize::new(rect.size.width * zoom, rect.size.height * zoom),
         ));
-        field.setFont(Some(&fonts::ui(14.0 * zoom, fonts::REGULAR)));
+        field.setFont(Some(&field_font));
         let time = event_input_time_field(count);
         let time_field = &self.ivars().event_time_field;
         time_field.setFrame(NSRect::new(
             NSPoint::new(time.origin.x * zoom, time.origin.y * zoom),
             NSSize::new(time.size.width * zoom, time.size.height * zoom),
         ));
-        time_field.setFont(Some(&fonts::ui(14.0 * zoom, fonts::REGULAR)));
+        time_field.setFont(Some(&field_font));
     }
 
     /// The day cell under `point` (view coordinates), if it is a day of the
@@ -3478,8 +3495,16 @@ impl CalendarView {
         let header_fit = width_fit.min(height_fit).min(1.0);
         let (title_font, subtitle_font) = if header_fit < 0.999 {
             (
-                fonts::calendar(settings.family, 14.0 * scale * header_fit, fonts::SEMIBOLD),
-                fonts::calendar(settings.family, 12.0 * scale * header_fit, fonts::REGULAR),
+                fonts::calendar(
+                    settings.family,
+                    TYPE_PAGE_TITLE * scale * header_fit,
+                    fonts::SEMIBOLD,
+                ),
+                fonts::calendar(
+                    settings.family,
+                    TYPE_SUBTITLE * scale * header_fit,
+                    fonts::REGULAR,
+                ),
             )
         } else {
             (natural_title, natural_subtitle)
@@ -3960,7 +3985,9 @@ impl CalendarView {
         let Some(editor) = self.ivars().editor.get() else {
             return;
         };
-        let chrome = ChromeFonts::new();
+        let settings = self.ivars().settings.get();
+        let zoom = self.zoom();
+        let chrome = ChromeFonts::for_settings(settings, zoom);
         let hover = self.ivars().hover.get();
         let right = CALENDAR_WIDTH - GRID_X;
         let draft = self.ivars().event_draft.borrow().clone();
@@ -4019,20 +4046,20 @@ impl CalendarView {
         );
 
         // Record rows: text on the right, a delete target on the left.
-        let row_font = fonts::ui(13.0, fonts::REGULAR);
+        let row_font = type_font(settings, TYPE_BODY, fonts::REGULAR, zoom);
         if draft.is_empty() {
             let row = event_row_rect(0);
             draw_text(
                 ctx,
                 "رویدادی برای این روز ثبت نشده است",
-                &fonts::ui(12.0, fonts::REGULAR),
+                &type_font(settings, TYPE_SUBTITLE, fonts::REGULAR, zoom),
                 &palette.muted,
                 rect_center(row).x,
                 rect_center(row).y,
                 Align::Center,
             );
         }
-        let time_font = fonts::ui(11.0, fonts::REGULAR);
+        let time_font = type_font(settings, TYPE_SUBTITLE, fonts::REGULAR, zoom);
         for (index, record) in draft.iter().enumerate() {
             let row = event_row_rect(index);
             let active = editing == Some(index);
@@ -4161,7 +4188,7 @@ impl CalendarView {
     fn draw_settings(&self, ctx: &CGContext, palette: &Palette) {
         let hover = self.ivars().hover.get();
         let settings = self.ivars().settings.get();
-        let chrome = ChromeFonts::settings(settings, self.zoom());
+        let chrome = ChromeFonts::for_settings(settings, self.zoom());
         let right = CALENDAR_WIDTH - GRID_X;
         let control_y = SETTINGS_BUTTON_TOP + BUTTON_HEIGHT / 2.0;
 
@@ -4305,7 +4332,7 @@ impl CalendarView {
             // font size, so the previews grow and shrink with the setting.
             let label_font = fonts::calendar(
                 choice,
-                (f64::from(settings.size) * 1.2).clamp(15.0, 26.0) / self.zoom().max(0.1),
+                f64::from(settings.size) / self.zoom().max(0.1),
                 fonts::MEDIUM,
             );
             draw_text(
@@ -4816,9 +4843,10 @@ mod tests {
     }
 
     #[test]
-    fn settings_chrome_follows_chosen_font_size_and_zoom() {
-        // The settings page's headings and labels use the chosen family and
-        // scale with the chosen size; screen size stays the same at 75% zoom.
+    fn all_pages_share_the_same_typography_roles() {
+        // The settings and event pages use the same role sizes as the
+        // calendar at every size and zoom (screen sizes stay independent of
+        // zoom), and they follow the chosen family.
         let small = fonts::TextSettings {
             family: fonts::FontChoice::Vazirmatn,
             size: 14,
@@ -4827,14 +4855,36 @@ mod tests {
             family: fonts::FontChoice::AradBold,
             size: 19,
         };
-        let small_chrome = ChromeFonts::settings(small, 1.0);
-        let large_at_100 = ChromeFonts::settings(large, 1.0);
-        let large_chrome = ChromeFonts::settings(large, 0.75);
-        // Screen sizes at 75% equal the design-space sizes at 100%.
+        let small_ui = UiFonts::calendar(small, 1.0);
+        let large_ui = UiFonts::calendar(large, 0.75);
+        let small_chrome = ChromeFonts::for_settings(small, 1.0);
+        let large_chrome = ChromeFonts::for_settings(large, 0.75);
+        // Same roles have exactly the same screen size on both pages.
+        assert!(
+            (large_chrome.title.pointSize() * 0.75 - large_ui.title.pointSize() * 0.75).abs()
+                < 1e-6
+        );
+        assert!(
+            (large_chrome.section.pointSize() - large_ui.month.pointSize()).abs() < 1e-6
+        );
+        assert!(
+            (large_chrome.subtitle.pointSize() * 0.75
+                - large_ui.subtitle.pointSize() * 0.75)
+                .abs()
+                < 1e-6
+        );
+        assert!(
+            (large_chrome.button.pointSize() * 0.75
+                - large_ui.button.pointSize() * 0.75)
+                .abs()
+                < 1e-6
+        );
+        // Screen sizes at 75% equal the 100% design-space sizes.
+        let large_at_100 = ChromeFonts::for_settings(large, 1.0);
         assert!(
             (large_chrome.title.pointSize() * 0.75 - large_at_100.title.pointSize()).abs() < 1e-6
         );
-        // Headings grow in proportion to the chosen font size.
+        // Changing the font size scales every role proportionally.
         let ratio = large_at_100.title.pointSize() / small_chrome.title.pointSize();
         assert!((ratio - 19.0 / 14.0).abs() < 1e-6);
         assert!(
@@ -4845,6 +4895,7 @@ mod tests {
                 .to_lowercase()
                 .contains("arad")
         );
+        assert!((small_ui.day.pointSize() - TYPE_DAY).abs() < 1e-9);
     }
 
     #[test]
