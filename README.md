@@ -268,10 +268,15 @@ follows the calendar's zoom (at 75% it is 741pt wide like the calendar, at
   English. An invalid clock is flagged in red instead of dropping the input.
   The time is stored with the record and shown as `ساعت ۱۸:۳۰` in the row and
   in the occasions list;
-- each event can also have its own **notification lead time** (the row under the
-  fields: `پیش‌فرض` or روز/ساعت/دقیقه + value). If left on `پیش‌فرض`, the
-  global notification setting from the settings page is used; otherwise this
-  event uses its own lead time.
+- each event can also have its own **notification lead time** (the row under
+  the fields). The popup selects `پیش‌فرض` or a unit (`روز` / `ساعت` / `دقیقه`)
+  and the number field sets the value:
+  - `پیش‌فرض` → use the global notification lead time from Settings > اعلان‌ها.
+  - a specific value → this event uses its own lead time (for example `جلسه کاری`
+    = `۱ ساعت` before, `خرید منزل` = `۱۰ دقیقه` before).
+  The per-event value is saved with the record (`notifyMinutes`, minutes). If a
+  record has no per-event value (or was created before this feature), the global
+  setting is used automatically.
 - `ذخیره` writes every record and goes back, `لغو` (or Escape) discards the
   whole draft;
 - the page grows and shrinks with the number of records, so the rows never
