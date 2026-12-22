@@ -285,6 +285,9 @@ const EVENT_INPUT_HEIGHT: f64 = 36.0;
 const EVENT_INPUT_BUTTON_WIDTH: f64 = 96.0;
 const EVENT_INPUT_BUTTON_GAP: f64 = 8.0;
 const EVENT_TIME_FIELD_WIDTH: f64 = 148.0;
+const EVENT_NOTIFY_GAP: f64 = 28.0;
+const EVENT_NOTIFY_POPUP_WIDTH: f64 = 170.0;
+const EVENT_NOTIFY_FIELD_WIDTH: f64 = 90.0;
 const EVENT_ACTIONS_GAP: f64 = 14.0;
 const EVENT_ACTION_WIDTH: f64 = 124.0;
 const EVENT_ACTION_HEIGHT: f64 = 41.0;
@@ -1184,8 +1187,28 @@ fn event_input_field(count: usize) -> NSRect {
     )
 }
 
+fn event_notify_top(count: usize) -> f64 {
+    event_input_top(count) + EVENT_INPUT_HEIGHT + EVENT_NOTIFY_GAP
+}
+
+fn event_notify_popup_rect(count: usize) -> NSRect {
+    let y = event_notify_top(count);
+    NSRect::new(
+        NSPoint::new(CALENDAR_WIDTH - GRID_X - EVENT_NOTIFY_POPUP_WIDTH, y),
+        NSSize::new(EVENT_NOTIFY_POPUP_WIDTH, EVENT_INPUT_HEIGHT),
+    )
+}
+
+fn event_notify_field_rect(count: usize) -> NSRect {
+    let popup = event_notify_popup_rect(count);
+    NSRect::new(
+        NSPoint::new(popup.origin.x - EVENT_INPUT_BUTTON_GAP - EVENT_NOTIFY_FIELD_WIDTH, popup.origin.y),
+        NSSize::new(EVENT_NOTIFY_FIELD_WIDTH, EVENT_INPUT_HEIGHT),
+    )
+}
+
 fn event_actions_top(count: usize) -> f64 {
-    event_input_top(count) + EVENT_INPUT_HEIGHT + EVENT_ACTIONS_GAP
+    event_notify_top(count) + EVENT_INPUT_HEIGHT + EVENT_ACTIONS_GAP
 }
 
 /// `ذخیره` button, at the right end of the action row.
@@ -1233,12 +1256,12 @@ fn date_from_key(key: &str) -> Option<JalaliDate> {
     JalaliDate::new(year, month, day)
 }
 
-/// Due alarms at `now` for `records` (keyed by `year-month-day`) with a lead
-/// time of `offset_minutes`: a `(unique key, message)` pair for every event
-/// whose alarm time has come and whose own time has not passed yet.
+/// Due alarms at `now` for `records` (keyed by `year-month-day`). Each
+/// record uses its own lead time when set, otherwise `default_offset_minutes`
+/// (the global notifications setting). Returns `(unique key, message)` pairs.
 fn due_alarms(
     records: &[(String, Vec<UserEventRecord>)],
-    offset_minutes: i64,
+    default_offset_minutes: i64,
     now: chrono::NaiveDateTime,
 ) -> Vec<(String, String)> {
     let mut due = Vec::new();
@@ -1259,14 +1282,15 @@ fn due_alarms(
             else {
                 continue;
             };
-            let alarm_at = event_at - chrono::Duration::minutes(offset_minutes);
+            let offset = record.notify_minutes.unwrap_or(default_offset_minutes).max(0);
+            let alarm_at = event_at - chrono::Duration::minutes(offset);
             // Fire from the alarm time until the event time (inclusive of the
             // event minute) so a 30s refresh cadence cannot miss the window.
             if now < alarm_at || now > event_at + chrono::Duration::seconds(59) {
                 continue;
             }
             due.push((
-                format!("{key}|{at}|{}", record.title),
+                format!("{key}|{at}|{offset}|{}", record.title),
                 record_display(record),
             ));
         }
@@ -1843,6 +1867,10 @@ pub struct CalendarViewIvars {
     /// hidden while not editing).
     event_field: Retained<NSTextField>,
     event_time_field: Retained<NSTextField>,
+    /// Per-event alarm lead time (unit + value); "پیش‌فرض" means use the
+    /// global notifications setting.
+    event_notify_popup: Retained<NSPopUpButton>,
+    event_notify_field: Retained<NSTextField>,
     /// Delegate that turns Escape in the field into a cancel.
     event_field_delegate: RefCell<Option<Retained<EventFieldDelegate>>>,
 }
@@ -2119,6 +2147,8 @@ impl CalendarView {
         );
         let event_field = NSTextField::new(mtm);
         let event_time_field = NSTextField::new(mtm);
+        let event_notify_popup = NSPopUpButton::new(mtm);
+        let event_notify_field = NSTextField::new(mtm);
         let notify_popups = [
             NSPopUpButton::new(mtm),
             NSPopUpButton::new(mtm),
@@ -2151,6 +2181,8 @@ impl CalendarView {
             editing_index: Cell::new(None),
             event_field,
             event_time_field,
+            event_notify_popup,
+            event_notify_field,
             event_field_delegate: RefCell::new(None),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initialiser and our
@@ -2407,6 +2439,36 @@ impl CalendarView {
         self.addSubview(&self.ivars().event_field);
         self.addSubview(&self.ivars().event_time_field);
 
+        // Per-event notification lead time: popup (default/unit) + number.
+        let popup = &self.ivars().event_notify_popup;
+        popup.setHidden(true);
+        popup.addItemWithTitle(&NSString::from_str("پیش‌فرض"));
+        for unit in crate::notify::NotifyUnit::ALL {
+            popup.addItemWithTitle(&NSString::from_str(unit.label()));
+        }
+        popup.selectItemAtIndex(0);
+        if let Some(dark) = unsafe { NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua) } {
+            popup.setAppearance(Some(&dark));
+        }
+        self.addSubview(popup);
+
+        let nfield = &self.ivars().event_notify_field;
+        nfield.setHidden(true);
+        nfield.setEditable(true);
+        nfield.setSelectable(true);
+        nfield.setBezeled(true);
+        nfield.setDrawsBackground(true);
+        nfield.setAlignment(NSTextAlignment::Right);
+        nfield.setPlaceholderString(Some(&NSString::from_str("۰")));
+        if let Some(dark) = unsafe { NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua) } {
+            nfield.setAppearance(Some(&dark));
+        }
+        unsafe {
+            nfield.setTarget(Some(as_any_object(self)));
+            nfield.setAction(Some(sel!(commitEventInput:)));
+        }
+        self.addSubview(nfield);
+
         let delegate = EventFieldDelegate::new(mtm, self);
         // SAFETY: the delegate is kept alive in the view's ivars and
         // implements NSTextFieldDelegate.
@@ -2416,6 +2478,9 @@ impl CalendarView {
                 .setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             self.ivars()
                 .event_time_field
+                .setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            self.ivars()
+                .event_notify_field
                 .setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         }
         *self.ivars().event_field_delegate.borrow_mut() = Some(delegate);
@@ -2615,10 +2680,13 @@ impl CalendarView {
         self.ivars()
             .event_time_field
             .setStringValue(&NSString::from_str(""));
+        self.set_event_notify_fields(None);
         self.ivars().page.set(Page::EventEditor);
         self.layout_event_field();
         self.ivars().event_field.setHidden(false);
         self.ivars().event_time_field.setHidden(false);
+        self.ivars().event_notify_popup.setHidden(false);
+        self.ivars().event_notify_field.setHidden(false);
         self.ivars()
             .event_time_field
             .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
@@ -2654,6 +2722,7 @@ impl CalendarView {
         self.ivars()
             .event_time_field
             .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
+        let notify_minutes = self.event_notify_minutes_from_fields();
         {
             let mut draft = self.ivars().event_draft.borrow_mut();
             match self.ivars().editing_index.get() {
@@ -2661,10 +2730,12 @@ impl CalendarView {
                 Some(index) if index < draft.len() => {
                     draft[index].title = text;
                     draft[index].at = at;
+                    draft[index].notify_minutes = notify_minutes;
                 }
                 _ => {
                     let mut record = UserEventRecord::now(&text);
                     record.at = at;
+                    record.notify_minutes = notify_minutes;
                     draft.push(record);
                 }
             }
@@ -2676,6 +2747,7 @@ impl CalendarView {
         self.ivars()
             .event_time_field
             .setStringValue(&NSString::from_str(""));
+        self.set_event_notify_fields(None);
         self.layout_event_field();
         self.sync_frame();
         self.setNeedsDisplay(true);
@@ -2683,12 +2755,12 @@ impl CalendarView {
 
     /// Load record `index` into the input line for editing.
     fn edit_event_row(&self, index: usize) {
-        let Some((title, at)) = self
+        let Some((title, at, notify_minutes)) = self
             .ivars()
             .event_draft
             .borrow()
             .get(index)
-            .map(|record| (record.title.clone(), record.at.clone()))
+            .map(|record| (record.title.clone(), record.at.clone(), record.notify_minutes))
         else {
             return;
         };
@@ -2699,6 +2771,7 @@ impl CalendarView {
         self.ivars()
             .event_time_field
             .setStringValue(&NSString::from_str(at.as_deref().unwrap_or("")));
+        self.set_event_notify_fields(notify_minutes);
         self.ivars()
             .event_time_field
             .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
@@ -2726,6 +2799,7 @@ impl CalendarView {
                 self.ivars()
                     .event_time_field
                     .setStringValue(&NSString::from_str(""));
+                self.set_event_notify_fields(None);
                 self.ivars()
                     .event_time_field
                     .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
@@ -2772,9 +2846,12 @@ impl CalendarView {
         }
         self.ivars().event_field.setHidden(true);
         self.ivars().event_time_field.setHidden(true);
+        self.ivars().event_notify_popup.setHidden(true);
+        self.ivars().event_notify_field.setHidden(true);
         self.ivars()
             .event_time_field
             .setStringValue(&NSString::from_str(""));
+        self.set_event_notify_fields(None);
         self.ivars()
             .event_time_field
             .setTextColor(Some(&objc2_app_kit::NSColor::labelColor()));
@@ -2858,6 +2935,51 @@ impl CalendarView {
         self.ivars().event_time_field.frame()
     }
 
+    fn event_notify_minutes_from_fields(&self) -> Option<i64> {
+        let index = self.ivars().event_notify_popup.indexOfSelectedItem();
+        if index <= 0 {
+            return None;
+        }
+        let unit = crate::notify::NotifyUnit::ALL
+            .get((index - 1) as usize)
+            .copied()
+            .unwrap_or(crate::notify::NotifyUnit::Minutes);
+        let typed = self.ivars().event_notify_field.stringValue().to_string();
+        let value = normalize_digits(typed.trim()).parse::<u32>().unwrap_or(0).min(unit.max());
+        Some(unit.minutes() * i64::from(value))
+    }
+
+    fn set_event_notify_fields(&self, notify_minutes: Option<i64>) {
+        let popup = &self.ivars().event_notify_popup;
+        let field = &self.ivars().event_notify_field;
+        match notify_minutes {
+            None => {
+                popup.selectItemAtIndex(0);
+                field.setStringValue(&NSString::from_str("0"));
+            }
+            Some(total) => {
+                let total = total.max(0);
+                // Pick a unit that represents the total exactly when possible.
+                let (idx, value) = if total % (24 * 60) == 0 {
+                    (1isize, (total / (24 * 60)) as u32) // days
+                } else if total % 60 == 0 {
+                    (2isize, (total / 60) as u32) // hours
+                } else {
+                    (3isize, total as u32) // minutes
+                };
+                // Clamp to unit max; fall back to minutes if too large.
+                let (idx, value) = match idx {
+                    1 if value > 30 => (2, (total / 60) as u32),
+                    2 if value > 23 => (3, total as u32),
+                    _ => (idx, value),
+                };
+                let (idx, value) = if idx == 2 && value > 23 { (3, total.min(59) as u32) } else { (idx, value) };
+                popup.selectItemAtIndex(idx);
+                field.setStringValue(&NSString::from_str(&value.to_string()));
+            }
+        }
+    }
+
     /// Centre of the input's add/update button (verification mode only).
     pub(crate) fn event_add_center(&self) -> NSPoint {
         self.event_page_point(rect_center(event_input_button(self.draft_len())))
@@ -2904,6 +3026,21 @@ impl CalendarView {
             NSSize::new(time.size.width * zoom, time.size.height * zoom),
         ));
         time_field.setFont(Some(&field_font));
+
+        let popup_rect = event_notify_popup_rect(count);
+        let popup = &self.ivars().event_notify_popup;
+        popup.setFrame(NSRect::new(
+            NSPoint::new(popup_rect.origin.x * zoom, popup_rect.origin.y * zoom),
+            NSSize::new(popup_rect.size.width * zoom, popup_rect.size.height * zoom),
+        ));
+        popup.setFont(Some(&field_font));
+        let nrect = event_notify_field_rect(count);
+        let nfield = &self.ivars().event_notify_field;
+        nfield.setFrame(NSRect::new(
+            NSPoint::new(nrect.origin.x * zoom, nrect.origin.y * zoom),
+            NSSize::new(nrect.size.width * zoom, nrect.size.height * zoom),
+        ));
+        nfield.setFont(Some(&field_font));
     }
 
     /// The day cell under `point` (view coordinates), if it is a day of the
@@ -4187,6 +4324,31 @@ impl CalendarView {
             caption_y,
             Align::Right,
         );
+
+        let notify_top = event_notify_top(count);
+        let notify_caption_y = notify_top - 14.0;
+        let notify_popup = event_notify_popup_rect(count);
+        let notify_field = event_notify_field_rect(count);
+        draw_text(
+            ctx,
+            "اعلان این رویداد (خالی = پیش‌فرض تنظیمات)",
+            &caption_font,
+            &palette.muted,
+            notify_popup.origin.x + notify_popup.size.width,
+            notify_caption_y,
+            Align::Right,
+        );
+        // small labels for the controls
+        draw_text(
+            ctx,
+            "مقدار",
+            &caption_font,
+            &palette.muted,
+            notify_field.origin.x + notify_field.size.width,
+            notify_caption_y,
+            Align::Right,
+        );
+
         let add = event_input_button(count);
         self.draw_button_background(add, hover == Some(Hit::EventAdd), palette);
         draw_text(
@@ -5269,6 +5431,7 @@ mod tests {
                     title: note.to_string(),
                     time: String::new(),
                     at: None,
+                    notify_minutes: None,
                 }]
             })
             .unwrap_or_default();
@@ -5367,6 +5530,7 @@ mod tests {
                 title: "جلسه".to_string(),
                 time: "09:00".to_string(),
                 at: Some("18:30".to_string()),
+                notify_minutes: None,
             }],
         )];
         let (gy, gm, gd) = day.to_gregorian();
@@ -5396,9 +5560,35 @@ mod tests {
                 title: "بدون ساعت".to_string(),
                 time: "09:00".to_string(),
                 at: None,
+                notify_minutes: None,
             }],
         )];
         assert!(due_alarms(&untimed, 60, at(18, 30)).is_empty());
+
+        // Per-event lead time overrides the global default.
+        let custom = vec![(
+            "1405-9-29".to_string(),
+            vec![UserEventRecord {
+                title: "جلسه".to_string(),
+                time: "09:00".to_string(),
+                at: Some("18:30".to_string()),
+                notify_minutes: Some(10),
+            }],
+        )];
+        // Global is 60 min, but record says 10 min => alarm at 18:20, not 17:30.
+        assert!(due_alarms(&custom, 60, at(17, 30)).is_empty());
+        assert!(due_alarms(&custom, 60, at(18, 20)).len() == 1);
+        // None means use global.
+        let fallback = vec![(
+            "1405-9-29".to_string(),
+            vec![UserEventRecord {
+                title: "جلسه".to_string(),
+                time: "09:00".to_string(),
+                at: Some("18:30".to_string()),
+                notify_minutes: None,
+            }],
+        )];
+        assert!(due_alarms(&fallback, 60, at(17, 30)).len() == 1);
     }
 
     #[test]
@@ -5472,11 +5662,13 @@ mod tests {
                 title: "سالگرد ازدواج".to_string(),
                 time: "09:30".to_string(),
                 at: None,
+                notify_minutes: None,
             },
             UserEventRecord {
                 title: "قرار دکتر".to_string(),
                 time: "14:05".to_string(),
                 at: None,
+                notify_minutes: None,
             },
         ];
         let multi = EventsPanel::new(today, height_for_rows(5), &ui, 1.0, &records);
@@ -5497,6 +5689,7 @@ mod tests {
             title: "جلسه کاری".to_string(),
             time: "09:30".to_string(),
             at: Some("18:30".to_string()),
+            notify_minutes: None,
         }];
         let timed_panel = EventsPanel::new(today, height_for_rows(5), &ui, 1.0, &timed);
         assert_eq!(

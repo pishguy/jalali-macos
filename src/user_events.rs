@@ -28,6 +28,7 @@ pub const USER_EVENTS_DEFAULTS_KEY: &str = "CalendarUserEvents";
 const RECORD_TITLE_KEY: &str = "title";
 const RECORD_TIME_KEY: &str = "time";
 const RECORD_AT_KEY: &str = "at";
+const RECORD_NOTIFY_MINUTES_KEY: &str = "notifyMinutes";
 
 /// One event written by the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +40,9 @@ pub struct UserEventRecord {
     /// Optional clock time of the event itself as `HH:mm`, chosen by the
     /// user; its alarm fires at this time minus the configured lead time.
     pub at: Option<String>,
+    /// Optional per-event lead time in minutes before `at`. When `None`, the
+    /// global notifications setting is used.
+    pub notify_minutes: Option<i64>,
 }
 
 impl UserEventRecord {
@@ -48,6 +52,7 @@ impl UserEventRecord {
             title: title.to_string(),
             time: now_time(),
             at: None,
+            notify_minutes: None,
         }
     }
 
@@ -77,6 +82,7 @@ fn records_from_text(text: &str) -> Vec<UserEventRecord> {
             title: line.to_string(),
             time: String::new(),
             at: None,
+            notify_minutes: None,
         })
         .collect()
 }
@@ -89,6 +95,12 @@ fn stored_string(dictionary: &NSDictionary, key: &str) -> Option<String> {
     let value: objc2::rc::Retained<NSString> =
         unsafe { objc2::rc::Retained::cast_unchecked(value) };
     Some(value.to_string())
+}
+
+/// Read an integer stored under `key` in a record dictionary (stored as a
+/// string for property-list compatibility with the existing dictionary type).
+fn stored_i64(dictionary: &NSDictionary, key: &str) -> Option<i64> {
+    stored_string(dictionary, key)?.trim().parse().ok()
 }
 
 /// In-memory copy of the user's records, written through to `NSUserDefaults`
@@ -124,10 +136,13 @@ impl UserEvents {
                             let at = stored_string(record, RECORD_AT_KEY)
                                 .map(|at| at.trim().to_string())
                                 .filter(|at| !at.is_empty());
+                            let notify_minutes = stored_i64(record, RECORD_NOTIFY_MINUTES_KEY)
+                                .filter(|minutes| *minutes >= 0);
                             day.push(UserEventRecord {
                                 title,
                                 time: stored_string(record, RECORD_TIME_KEY).unwrap_or_default(),
                                 at,
+                                notify_minutes,
                             });
                         } else if let Some(text) = entry.downcast_ref::<NSString>() {
                             // Older array format: plain title strings.
@@ -199,6 +214,7 @@ impl UserEvents {
                     .map(str::trim)
                     .filter(|at| !at.is_empty())
                     .map(str::to_string),
+                notify_minutes: record.notify_minutes.filter(|minutes| *minutes >= 0),
             })
             .collect();
         let key = date_key(date);
@@ -238,9 +254,10 @@ impl UserEvents {
         let title_key = NSString::from_str(RECORD_TITLE_KEY);
         let time_key = NSString::from_str(RECORD_TIME_KEY);
         let at_key = NSString::from_str(RECORD_AT_KEY);
+        let notify_key = NSString::from_str(RECORD_NOTIFY_MINUTES_KEY);
         let keys: Vec<objc2::rc::Retained<NSString>> =
             records.keys().map(|key| NSString::from_str(key)).collect();
-        // Each day is an array of {title, time, at} dictionaries.
+        // Each day is an array of {title, time, at?, notifyMinutes?} dictionaries.
         let values: Vec<objc2::rc::Retained<NSArray<NSDictionary<NSString, NSString>>>> = records
             .values()
             .map(|day| {
@@ -249,18 +266,17 @@ impl UserEvents {
                     .map(|record| {
                         let title = NSString::from_str(&record.title);
                         let time = NSString::from_str(&record.time);
+                        let mut k: Vec<&NSString> = vec![&*title_key, &*time_key];
+                        let mut v: Vec<objc2::rc::Retained<NSString>> = vec![title, time];
                         if let Some(at) = record.at.as_deref() {
-                            let at = NSString::from_str(at);
-                            NSDictionary::from_retained_objects(
-                                &[&*title_key, &*time_key, &*at_key],
-                                &[title, time, at],
-                            )
-                        } else {
-                            NSDictionary::from_retained_objects(
-                                &[&*title_key, &*time_key],
-                                &[title, time],
-                            )
+                            k.push(&*at_key);
+                            v.push(NSString::from_str(at));
                         }
+                        if let Some(minutes) = record.notify_minutes {
+                            k.push(&*notify_key);
+                            v.push(NSString::from_str(&minutes.to_string()));
+                        }
+                        NSDictionary::from_retained_objects(&k, &v)
                     })
                     .collect();
                 NSArray::from_retained_slice(&entries)
@@ -296,6 +312,7 @@ mod tests {
             title: title.to_string(),
             time: time.to_string(),
             at: None,
+            notify_minutes: None,
         }
     }
 
@@ -304,6 +321,7 @@ mod tests {
             title: title.to_string(),
             time: time.to_string(),
             at: Some(at.to_string()),
+            notify_minutes: None,
         }
     }
 
@@ -388,6 +406,7 @@ mod tests {
                 title: "بدون ساعت".to_string(),
                 time: String::new(),
                 at: Some("  ".to_string()),
+                notify_minutes: None,
             }],
         );
         assert_eq!(events.get(date(29))[0].at, None);
